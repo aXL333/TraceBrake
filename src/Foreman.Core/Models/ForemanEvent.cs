@@ -43,6 +43,17 @@ public abstract record ForemanEvent(
     public string? ResolvedReason { get; set; }
 
     /// <summary>
+    /// Set by <see cref="Foreman.Core.Alerts.AlertRepeatCollapser"/> when further detections of the SAME condition
+    /// (rule + normalized command line + harness tree) were folded into this alert instead of raising new ones:
+    /// the number of repeats absorbed so far. Null = never repeated. Nullable (not 0) so historical log records
+    /// canonicalize byte-for-byte as before; the on-disk record carries the publish-time value, like Acknowledged.
+    /// </summary>
+    public int? RepeatCount { get; set; }
+
+    /// <summary>Source timestamp of the most recent repeat folded into this alert (null until the first repeat).</summary>
+    public DateTimeOffset? LastSeen { get; set; }
+
+    /// <summary>
     /// WMI CreationDate of the process this alert is about, when known. Pins the kill target's
     /// identity: a later Kill validates this against the currently-tracked record for the PID,
     /// so a recycled PID (which has a different CreationDate) is refused rather than killed.

@@ -1,3 +1,4 @@
+using Foreman.Core.Alerts;
 using Foreman.Core.Behavior;
 using Foreman.Core.Events;
 using Foreman.Core.Profiles;
@@ -37,6 +38,9 @@ public sealed class MonitorService : IDisposable
         }
     }
 
+    /// <summary>Detection-level repeat collapse for command alerts; the tray drains its rollup counts into the log.</summary>
+    public AlertRepeatCollapser RepeatCollapser { get; }
+
     public MonitorService(ForemanSettings settings, EventBus bus)
     {
         McpInventory = new McpInventoryMonitor(bus, settings.McpPort);
@@ -49,7 +53,8 @@ public sealed class MonitorService : IDisposable
             bus,
             pid => Tree.FindProfileAncestor(pid));
         var hangDetector = new HangDetector(bus, settings, Tree, new Win32UserInputProvider());
-        _watcher  = new WmiProcessWatcher(Tree, bus, settings, Profiles, violationDetector);
+        RepeatCollapser = new AlertRepeatCollapser(settings.RepeatCollapse ?? new RepeatCollapseSettings());
+        _watcher  = new WmiProcessWatcher(Tree, bus, settings, Profiles, violationDetector, RepeatCollapser);
         _poller   = new IoPoller(Tree, hangDetector, settings, bus);
         Behavior  = new BehaviorTracker(
             settings, bus,

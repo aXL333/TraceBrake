@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Foreman.Core.Settings;
 
 public sealed class ForemanSettings
@@ -298,6 +300,17 @@ public sealed class ForemanSettings
     /// be used to bury a real signal). See <see cref="Alerts.AlertCadenceGovernor"/>.
     /// </summary>
     public Alerts.CadenceGovernorSettings CadenceGovernor { get; set; } = new();
+
+    /// <summary>
+    /// Detection-level repeat collapse: a command alert that keeps re-firing for the SAME rule + normalized command
+    /// line + harness tree (a supervisor respawning one ssh tunnel every 16s) folds into the existing alert
+    /// (repeat count + last-seen) instead of becoming a new alert per process. Never collapses a Critical or an
+    /// escalated repeat; the periodic rollup logs a compact "×N" record. See <see cref="Alerts.AlertRepeatCollapser"/>.
+    /// Null = defaults (on). Nullable + omitted when null so existing deny-by-default settings seals stay valid on
+    /// upgrade (the seal projects EVERY persisted key; a new default-valued object would read as tamper).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.RepeatCollapseSettings? RepeatCollapse { get; set; }
 
     /// <summary>
     /// Context-scales the hang/idle timeout by operator presence (system last-input idle time) and harness

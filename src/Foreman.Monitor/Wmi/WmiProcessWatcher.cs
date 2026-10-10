@@ -1,3 +1,4 @@
+using Foreman.Core.Alerts;
 using Foreman.Core.Events;
 using Foreman.Core.Heuristics;
 using Foreman.Core.Models;
@@ -23,6 +24,7 @@ public sealed class WmiProcessWatcher : IDisposable
     private readonly ProfileMatcher? _profileMatcher;
     private readonly ViolationDetector? _violationDetector;
     private readonly CredentialSweepAggregator _credSweep;
+    private readonly AlertRepeatCollapser? _repeatCollapser;
     private ManagementEventWatcher? _createWatcher;
     private ManagementEventWatcher? _deleteWatcher;
     private bool _started;
@@ -41,8 +43,10 @@ public sealed class WmiProcessWatcher : IDisposable
         EventBus bus,
         ForemanSettings settings,
         ProfileMatcher? profileMatcher = null,
-        ViolationDetector? violationDetector = null)
+        ViolationDetector? violationDetector = null,
+        AlertRepeatCollapser? repeatCollapser = null)
     {
+        _repeatCollapser = repeatCollapser;
         _tree = tree;
         _bus = bus;
         _settings = settings;
@@ -242,10 +246,20 @@ public sealed class WmiProcessWatcher : IDisposable
                                   TruncateCmdLine(record.CommandLine);
                     }
 
-                    _bus.Publish(new CommandAlertEvent(
+                    var alert = new CommandAlertEvent(
                         now, severity, $"{record.Name} (pid {record.Pid})", message,
                         record.CommandLine, match.RuleId, match.RuleName, match.Description, match.Guidance,
-                        record.Pid) { ProcessStartTime = record.StartTime });
+                        record.Pid) { ProcessStartTime = record.StartTime };
+
+                    // Repeat collapse: the same rule + normalized command line + harness tree re-firing inside the
+                    // window (a supervisor respawning one tunnel every 16s) folds into the EXISTING alert (repeat
+                    // count + last-seen) instead of becoming a new alert per process. Critical and escalated hits
+                    // always raise. The rollup logs a compact "×N" record, so nothing is lost — just not duplicated.
+                    var repeatTreeKey = _tree.FindHarnessTypeAncestor(record.Pid)?.Key;
+                    if (_repeatCollapser?.Observe(alert, repeatTreeKey) == RepeatDecision.Collapsed)
+                        return;
+
+                    _bus.Publish(alert);
 
                     // #43 burst aggregator — several DISTINCT credential stores read by one harness tree in a
                     // short window is the Miasma harvester fingerprint; fire a single Critical sweep alert.

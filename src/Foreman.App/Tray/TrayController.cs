@@ -153,6 +153,9 @@ public sealed class TrayController : IEventSink, IDisposable
         _cadence = new AlertCadenceGovernor(settings.CadenceGovernor);
     }
 
+    /// <summary>Injected from App (MonitorService) — detection-level repeat collapse; drained into the cadence rollup.</summary>
+    public AlertRepeatCollapser? RepeatCollapser { get; set; }
+
     /// <summary>Computer-use panic controller (halt/resume). Injected by the App; the STOP/RESUME menu item shows only when set.</summary>
     public Foreman.App.ComputerUse.PanicController? Panic { get; set; }
 
@@ -408,16 +411,32 @@ public sealed class TrayController : IEventSink, IDisposable
         try
         {
             var rolled = _cadence.Flush();
-            if (rolled.Count == 0) return;
-
-            var total = rolled.Sum(r => r.Suppressed);
             var window = _settings.CadenceGovernor.EffectiveWindowSeconds;
-            var parts = string.Join(", ", rolled.Select(r => $"{NotificationIncidentPolicy.ReadableClassKey(r.ClassKey)} ×{r.Suppressed}"));
-            var msg = $"Quieted {total} repeat notice(s) in the last {window}s: {parts}. Each is still in the Event Log.";
+            if (rolled.Count > 0)
+            {
+                var total = rolled.Sum(r => r.Suppressed);
+                var parts = string.Join(", ", rolled.Select(r => $"{NotificationIncidentPolicy.ReadableClassKey(r.ClassKey)} ×{r.Suppressed}"));
+                var msg = $"Quieted {total} repeat notice(s) in the last {window}s: {parts}. Each is still in the Event Log.";
 
-            // Logged record (InfoEvent → shows in the log, never toasts on its own). Do not show a second popup for
-            // the rollup: the whole point is to move repeat-noise to the dashboard/event log.
-            _bus.Publish(new InfoEvent(DateTimeOffset.UtcNow, "Foreman.Cadence", msg));
+                // Logged record (InfoEvent → shows in the log, never toasts on its own). Do not show a second popup for
+                // the rollup: the whole point is to move repeat-noise to the dashboard/event log.
+                _bus.Publish(new InfoEvent(DateTimeOffset.UtcNow, "Foreman.Cadence", msg));
+            }
+
+            // Detection-level repeat collapse: the compact "repeat ×N" record. These hits were NOT published as
+            // events (they folded into an existing alert), so this line is their evidence in the log: which alert,
+            // how many since the last flush, the running total, first/last seen and the last pid observed.
+            var collapsed = RepeatCollapser?.Flush() ?? [];
+            if (collapsed.Count > 0)
+            {
+                var parts = string.Join("; ", collapsed.Select(r =>
+                    $"{r.RuleId} → alert {r.AlertId} +{r.RepeatsSinceLastFlush} (×{r.TotalRepeats} total since " +
+                    $"{r.FirstSeen.LocalDateTime:HH:mm:ss}, last {r.LastSeen.LocalDateTime:HH:mm:ss} pid {r.LastPid}" +
+                    $"{(r.Acknowledged ? ", acknowledged" : "")})"));
+                var msg = $"Collapsed {collapsed.Sum(r => r.RepeatsSinceLastFlush)} repeat detection(s) in the last {window}s " +
+                          $"into existing alert(s): {parts}.";
+                _bus.Publish(new InfoEvent(DateTimeOffset.UtcNow, "Foreman.RepeatCollapse", msg));
+            }
         }
         catch (Exception ex)
         {

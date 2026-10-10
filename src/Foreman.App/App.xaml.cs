@@ -417,6 +417,7 @@ public partial class App : Application
         _mcpHost.State.FindHarnessAncestorByPid = pid => _monitor.Tree.FindHarnessTypeAncestor(pid);
         _mcpHost.State.GetMcpInventory       = () => _monitor.McpInventory.Current;
         _tray.GetProcessSnapshot            = () => _monitor.Tree.GetAll();
+        _tray.RepeatCollapser               = _monitor.RepeatCollapser;
         _tray.GetMcpClientCount             = () => _mcpHost.Sessions.Count;
         _tray.GetMcpToken                   = () => _mcpHost.McpToken;
         _tray.MintHarnessToken              = id => _mcpHost.MintHarnessToken(id);
