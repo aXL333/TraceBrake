@@ -1,37 +1,34 @@
 (() => {
-  const header = document.querySelector('[data-header]');
   const year = document.querySelector('[data-year]');
-  const revealItems = document.querySelectorAll('.reveal');
-  const capabilityCards = document.querySelectorAll('.capability');
-
   if (year) year.textContent = new Date().getFullYear().toString();
-
-  const updateHeader = () => {
-    header?.classList.toggle('is-scrolled', window.scrollY > 24);
+  const tablist = document.querySelector('[role="tablist"]');
+  if (!tablist) return;
+  const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+  const select = (tab, focus = false) => {
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.setAttribute('aria-selected', String(active));
+      item.tabIndex = active ? 0 : -1;
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+    });
+    if (focus) tab.focus();
   };
-
-  updateHeader();
-  window.addEventListener('scroll', updateHeader, { passive: true });
-
-  if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add('is-visible');
-        observer.unobserve(entry.target);
-      });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
-
-    revealItems.forEach((item) => observer.observe(item));
-  } else {
-    revealItems.forEach((item) => item.classList.add('is-visible'));
-  }
-
-  capabilityCards.forEach((card) => {
-    card.addEventListener('pointermove', (event) => {
-      const bounds = card.getBoundingClientRect();
-      card.style.setProperty('--glow-x', `${event.clientX - bounds.left}px`);
-      card.style.setProperty('--glow-y', `${event.clientY - bounds.top}px`);
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', (event) => {
+      let next;
+      const horizontal = tablist.getAttribute('aria-orientation') === 'horizontal';
+      if (event.key === (horizontal ? 'ArrowRight' : 'ArrowDown')) next = (index + 1) % tabs.length;
+      if (event.key === (horizontal ? 'ArrowLeft' : 'ArrowUp')) next = (index + tabs.length - 1) % tabs.length;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = tabs.length - 1;
+      if (next === undefined) return;
+      event.preventDefault();
+      select(tabs[next], true);
     });
   });
+  const narrow = matchMedia('(max-width: 800px)');
+  const orient = () => tablist.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
+  narrow.addEventListener('change', orient);
+  orient();
 })();
